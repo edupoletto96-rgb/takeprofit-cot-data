@@ -1,0 +1,81 @@
+from pathlib import Path
+import pandas as pd
+import requests
+
+OUTPUT_PATH = Path("data/cot_sample.csv")
+
+# Dataset público da CFTC (Disaggregated - Futures Only)
+CFTC_ENDPOINT = "https://publicreporting.cftc.gov/resource/72hh-3qpy.json"
+
+# Altere para o nome exato do mercado no relatório da CFTC (ex.: "GOLD - COMMODITY EXCHANGE INC.")
+MARKET_NAME = "GOLD - COMMODITY EXCHANGE INC."
+
+
+def fetch_cftc_rows(market_name: str, limit: int = 5000) -> list[dict]:
+    params = {
+        "$where": f"market_and_exchange_names = '{market_name}'",
+        "$order": "report_date_as_yyyy_mm_dd ASC",
+        "$limit": limit,
+    }
+    response = requests.get(CFTC_ENDPOINT, params=params, timeout=30)
+    response.raise_for_status()
+    return response.json()
+
+
+def to_float(raw: list[dict], key: str) -> pd.Series:
+    values = [row.get(key) for row in raw]
+    return pd.to_numeric(pd.Series(values, dtype="object"), errors="coerce").fillna(0.0)
+
+
+def build_cot_csv() -> None:
+    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+    rows = fetch_cftc_rows(MARKET_NAME)
+    if not rows:
+        raise RuntimeError(f"Nenhum dado retornado para o mercado: {MARKET_NAME}")
+
+    df = pd.DataFrame(
+        {
+            "time": pd.to_datetime(
+                [row.get("report_date_as_yyyy_mm_dd") for row in rows],
+                utc=True,
+                errors="coerce",
+            ),
+            "prod_merc_long": to_float(rows, "prod_merc_positions_long_all"),
+            "prod_merc_short": to_float(rows, "prod_merc_positions_short_all"),
+            "swap_long": to_float(rows, "swap_positions_long_all"),
+            "swap_short": to_float(rows, "swap__positions_short_all"),
+            "m_money_long": to_float(rows, "m_money_positions_long_all"),
+            "m_money_short": to_float(rows, "m_money_positions_short_all"),
+            "open_interest": to_float(rows, "open_interest_all"),
+        }
+    )
+
+    df = df.dropna(subset=["time"])
+    df = df.sort_values("time").drop_duplicates(subset=["time"], keep="last")
+
+    df["prod_merc_net"] = df["prod_merc_long"] - df["prod_merc_short"]
+    df["swap_net"] = df["swap_long"] - df["swap_short"]
+    df["m_money_net"] = df["m_money_long"] - df["m_money_short"]
+
+    ordered_cols = [
+        "time",
+        "prod_merc_long",
+        "prod_merc_short",
+        "prod_merc_net",
+        "swap_long",
+        "swap_short",
+        "swap_net",
+        "m_money_long",
+        "m_money_short",
+        "m_money_net",
+        "open_interest",
+    ]
+
+    df_out = df[ordered_cols].copy()
+    df_out["time"] = df_out["time"].dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    df_out.to_csv(OUTPUT_PATH, index=False)
+
+
+if __name__ == "__main__":
+    build_cot_csv()

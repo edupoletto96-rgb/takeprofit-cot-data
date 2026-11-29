@@ -2,7 +2,7 @@ name: Update COT Legacy CSVs
 
 on:
   schedule:
-    - cron: "00 21 * * *"
+    - cron: "30 21 * * *"
   workflow_dispatch:
 
 permissions:

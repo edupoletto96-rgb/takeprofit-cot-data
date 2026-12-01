@@ -27,7 +27,7 @@ MARKETS: dict[str, str] = {
     "btc": "BITCOIN - CHICAGO MERCANTILE EXCHANGE",
     "eth": "MICRO ETHER - CHICAGO MERCANTILE EXCHANGE",
     "sol": "MICRO SOL - CHICAGO MERCANTILE EXCHANGE",
-    "dxy": "USD INDEX - ICE FUTURES U.S."
+    "dxy": "USD INDEX - ICE FUTURES U.S.",
 }
 
 
@@ -65,11 +65,13 @@ def fetch_market_df(market_term: str, limit: int = 10000) -> pd.DataFrame:
     noncomm_short = to_float_series(df, "noncomm_positions_short_all")
     comm_long = to_float_series(df, "comm_positions_long_all")
     comm_short = to_float_series(df, "comm_positions_short_all")
+    open_interest = to_float_series(df, "open_interest_all")
 
     out = pd.DataFrame({
         "time": df["time"],
         "noncomm_net": noncomm_long - noncomm_short,
         "comm_net": comm_long - comm_short,
+        "open_interest": open_interest,
     })
     return out
 
@@ -87,6 +89,7 @@ def build_master_csv() -> None:
         renamed = mdf.rename(columns={
             "noncomm_net": f"{key}_noncomm_net",
             "comm_net": f"{key}_comm_net",
+            "open_interest": f"{key}_open_interest",
         })
         if merged is None:
             merged = renamed

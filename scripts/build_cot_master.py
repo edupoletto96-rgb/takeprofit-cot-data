@@ -1,9 +1,6 @@
 from pathlib import Path
-import time
 import pandas as pd
 import requests
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
 
 OUTPUT_PATH = Path("data/legacy_ALL.csv")
 LEGACY_ENDPOINT = "https://publicreporting.cftc.gov/resource/6dca-aqww.json"
@@ -21,7 +18,7 @@ MARKETS: dict[str, str] = {
     "sp500": "E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE",
     "nasdaq": "NASDAQ-100 - CHICAGO MERCANTILE EXCHANGE",
     "dow": "DJIA - CHICAGO BOARD OF TRADE",
-    "wti": "WTI FINANCIAL CRUDE OIL - NEW YORK MERCANTILE EXCHANGE",
+    "wti": "CRUDE OIL, LIGHT SWEET-WTI - ICE FUTURES EUROPE",
     "natgas": "NATURAL GAS - NEW YORK MERCANTILE EXCHANGE",
     "corn": "CORN - CHICAGO BOARD OF TRADE",
     "soybeans": "SOYBEANS - CHICAGO BOARD OF TRADE",
@@ -32,7 +29,6 @@ MARKETS: dict[str, str] = {
     "sol": "MICRO SOL - CHICAGO MERCANTILE EXCHANGE",
     "dxy": "USD INDEX - ICE FUTURES U.S.",
 }
-
 
 def create_session() -> requests.Session:
     session = requests.Session()
@@ -50,18 +46,13 @@ def create_session() -> requests.Session:
     session.headers.update({"User-Agent": "takeprofit-cot-updater/1.0"})
     return session
 
-
 def to_float_series(df: pd.DataFrame, col: str) -> pd.Series:
     if col not in df.columns:
         return pd.Series(0.0, index=df.index)
     return pd.to_numeric(df[col], errors="coerce").fillna(0.0)
 
 
-def fetch_market_df(
-    session: requests.Session,
-    market_term: str,
-    limit: int = 10000,
-) -> pd.DataFrame:
+def fetch_market_df(market_term: str, limit: int = 10000) -> pd.DataFrame:
     safe_term = market_term.replace("'", "''")
     prefix = safe_term.split(" - ")[0]
     params = {
@@ -69,7 +60,7 @@ def fetch_market_df(
         "$order": "report_date_as_yyyy_mm_dd ASC",
         "$limit": limit,
     }
-    resp = session.get(LEGACY_ENDPOINT, params=params, timeout=60)
+    resp = requests.get(LEGACY_ENDPOINT, params=params, timeout=60)
     resp.raise_for_status()
     rows = resp.json()
     if not rows:
@@ -89,11 +80,13 @@ def fetch_market_df(
     noncomm_short = to_float_series(df, "noncomm_positions_short_all")
     comm_long = to_float_series(df, "comm_positions_long_all")
     comm_short = to_float_series(df, "comm_positions_short_all")
+    open_interest = to_float_series(df, "open_interest_all")
 
     out = pd.DataFrame({
         "time": df["time"],
         "noncomm_net": noncomm_long - noncomm_short,
         "comm_net": comm_long - comm_short,
+        "open_interest": open_interest,
     })
     return out
 
@@ -101,12 +94,9 @@ def fetch_market_df(
 def build_master_csv() -> None:
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     merged: pd.DataFrame | None = None
-    session = create_session()
 
     for key, market_term in MARKETS.items():
-        mdf = fetch_market_df(session, market_term)
-        time.sleep(0.5)
-
+        mdf = fetch_market_df(market_term)
         if mdf.empty:
             print(f"[AVISO] Sem dados para {key} ({market_term})")
             continue
@@ -114,6 +104,7 @@ def build_master_csv() -> None:
         renamed = mdf.rename(columns={
             "noncomm_net": f"{key}_noncomm_net",
             "comm_net": f"{key}_comm_net",
+            "open_interest": f"{key}_open_interest",
         })
         if merged is None:
             merged = renamed

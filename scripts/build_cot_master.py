@@ -28,6 +28,7 @@ MARKETS: dict[str, str] = {
     "eth": "MICRO ETHER - CHICAGO MERCANTILE EXCHANGE",
     "sol": "MICRO SOL - CHICAGO MERCANTILE EXCHANGE",
     "dxy": "USD INDEX - ICE FUTURES U.S.",
+    "nzd": "NZ DOLLAR - CHICAGO MERCANTILE EXCHANGE"
 }
 
 def create_session() -> requests.Session:
